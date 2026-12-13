@@ -59,7 +59,7 @@ GROUPS = [
 ]
 assert sorted(k for _g, ks in GROUPS for k in ks) == sorted(k for k, _l, _d in OPTS), "GROUPS 와 OPTS 가 다릅니다"
 # 게임 업데이트(빌드 27269893)로 GameAssembly.dll 이 바뀌어 이 빌드에서는 동작하지 않는 항목: 화면에 보이지 않고, 항상 꺼진 상태로 취급한다 (옛 빌드용 코드는 그대로 남아 있다)
-UNAVAILABLE = {"peek", "wheel_gold", "shelter_move", "random_start", "panel", "quiet_toggle", "date_notice", "lock_notes"}     # lock_notes: 새 지도 정보 패널에서 장소 설명이 길어지면 그 장소의 아이콘/사진이 흰색으로 나옴(게임에서 확인됨)
+UNAVAILABLE = {"peek", "wheel_gold", "shelter_move", "random_start", "panel", "quiet_toggle", "date_notice"}
 BG = "#0c0e0b"          # 어두운 검정-이끼색
 PANEL = "#151911"       # 카드 배경
 EDGE = "#3b1114"        # 카드 테두리 (마른 핏빛)
