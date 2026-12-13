@@ -27,7 +27,7 @@ from UnityPy.streams import EndianBinaryReader
 
 SRC, CFG, OUT = sys.argv[1:4]
 SEED = int(sys.argv[4]) if len(sys.argv) > 4 else None
-STORY_NAME_PARTS = ("Pilot", "Chiefways", "ScenarioMode")
+STORY_NAME_PARTS = ("Pilot", "Chiefways", "ScenarioMode", "Cannibal")      # Cannibal: 줄리의 스토리에 필요한 특성(다른 생존자에게 옮기면 줄리 이야기가 어긋나고 받은 사람은 화면에 단점이 안 보인다)
 
 
 def guid_of(x):
