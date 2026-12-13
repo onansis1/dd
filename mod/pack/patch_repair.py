@@ -35,10 +35,14 @@ for o_ in cfg_env.objects:
         cfg_ids[o_.read_typetree().get("m_Name")] = o_.path_id
     except Exception:
         pass
-for need in ("Trader_FeatureFlagDefinedCondition", "HasDismantlingStationEquipmentL2orL3", "HasDismantlingStationEquipmentL3"):
+for need in ("HasDismantlingStationEquipmentL2orL3", "HasDismantlingStationEquipmentL3"):
     if need not in cfg_ids:
         sys.exit("필요한 데이터를 찾지 못했습니다: %s (게임 업데이트로 구조가 바뀌었을 수 있음)" % need)
-TRUE = cfg_ids["Trader_FeatureFlagDefinedCondition"]
+# '항상 참': 명시적인 ReturnTrueCondition(AlwaysTrueCondition)을 우선 쓴다. Trader_FeatureFlag... 는 TRADER 기능 플래그가 정의돼 있을 때만 참이라 게임 업데이트로 플래그가 바뀌면 수리가 막힐 수 있다.
+_t = cfg_ids.get("ReturnTrueCondition") or cfg_ids.get("Trader_FeatureFlagDefinedCondition")
+if _t is None:
+    sys.exit("'항상 참' 조건(ReturnTrueCondition)을 찾지 못했습니다 (게임 업데이트로 구조가 바뀌었을 수 있음)")
+TRUE = _t
 LEVEL = {cfg_ids["HasDismantlingStationEquipmentL2orL3"], cfg_ids["HasDismantlingStationEquipmentL3"]}
 env = UnityPy.load(SRC)
 bundle = env.file

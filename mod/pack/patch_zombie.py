@@ -45,15 +45,19 @@ for o in env.objects:
         target = (o, tt)
 if target is None:
     sys.exit("m_zombificationConfigs 를 찾지 못했습니다 (게임 업데이트로 구조가 바뀌었을 수 있음)")
-for need in ("50PercentChance", "Trader_FeatureFlagDefinedCondition"):
+for need in ("50PercentChance",):
     if need not in ids:
         sys.exit("필요한 데이터를 찾지 못했습니다: %s" % need)
+TRUE_ID = ids.get("ReturnTrueCondition") or ids.get("Trader_FeatureFlagDefinedCondition")             # 항상 참 (명시적인 조건 우선: TRADER 플래그에 기대지 않는다)
+FALSE_ID = ids.get("ReturnFalseCondition") or ids.get("Trader_FeatureFlagDefinedCondition_Inverted")   # 항상 거짓
+if TRUE_ID is None or FALSE_ID is None:
+    sys.exit("'항상 참/거짓' 조건(ReturnTrueCondition/ReturnFalseCondition)을 찾지 못했습니다")
 o, tt = target
 lst = tt["m_zombificationConfigs"]["m_defaultZombificationConditions"]
 if len(lst) != 1 or lst[0]["m_PathID"] != ids["50PercentChance"] or lst[0]["m_FileID"] != 0:
     sys.exit("좀비화 기본 조건이 예상(50PercentChance 하나)과 다릅니다. 이미 바뀌었거나 구조가 달라졌습니다.")
-lst[0] = {"m_FileID": 0, "m_PathID": ids["Trader_FeatureFlagDefinedCondition"]}
-for need in ("IsFirstDepartedSurvivor", "SurvivorNotKilledByZombieFaction", "NoPreviousZombifiedSurvivors", "Trader_FeatureFlagDefinedCondition_Inverted"):
+lst[0] = {"m_FileID": 0, "m_PathID": TRUE_ID}
+for need in ("IsFirstDepartedSurvivor", "SurvivorNotKilledByZombieFaction", "NoPreviousZombifiedSurvivors"):
     if need not in ids:
         sys.exit("필요한 데이터를 찾지 못했습니다: %s" % need)
 zc = tt["m_zombificationConfigs"]
@@ -64,10 +68,10 @@ ov = zc["m_zombificationOverrideConditions"]
 if [e["m_PathID"] for e in ov] != [ids["NoPreviousZombifiedSurvivors"]]:
     sys.exit("좀비화 강제 목록이 예상과 다릅니다.")
 # 예외 목록: 둘 다 '항상 거짓'(기능 켜짐 조건의 반전) -> 어떤 죽음도 면제되지 않음
-never = {"m_FileID": 0, "m_PathID": ids["Trader_FeatureFlagDefinedCondition_Inverted"]}
+never = {"m_FileID": 0, "m_PathID": FALSE_ID}
 ex[0] = dict(never); ex[1] = dict(never)
 # 강제 목록: '항상 참' -> 모든 죽음에 강제 좀비화
-ov[0] = {"m_FileID": 0, "m_PathID": ids["Trader_FeatureFlagDefinedCondition"]}
+ov[0] = {"m_FileID": 0, "m_PathID": TRUE_ID}
 st = o.byte_start
 seg = bytes(raw[st:st + o.byte_size])
 new = o.save_typetree(tt)

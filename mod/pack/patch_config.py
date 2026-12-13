@@ -49,7 +49,7 @@ if FIRST:
         try: tt=o.read_typetree()
         except: continue
         n=tt.get("m_Name")
-        if n and n.startswith(("CycleBetween","IsCycle","Trader_MrVale_","Trader_FeatureFlag","MrVale_TraderData")): objs.setdefault(n,o)
+        if n and n.startswith(("CycleBetween","IsCycle","Trader_MrVale_","Trader_FeatureFlag","ReturnTrueCondition","ReturnFalseCondition","MrVale_TraderData")): objs.setdefault(n,o)
     def need(n):
         if n not in objs: sys.exit("미스터 베일 데이터에서 %s 를 찾지 못했습니다 (게임 업데이트로 구조가 바뀌었을 수 있음)" % n)
         return objs[n]
@@ -86,7 +86,7 @@ if FIRST:
     if FIRST=="s12only":
         # S12 샷건만 판다: S12 구간은 시작 시점부터 계속 참, 석궁/R77/석궁 볼트 구간은 계속 거짓.
         #  항상 거짓 = Trader_FeatureFlagDefinedCondition_Inverted, 항상 참 = Trader_FeatureFlagDefinedCondition (둘 다 기존 객체)
-        t=pid("Trader_FeatureFlagDefinedCondition"); f_=pid("Trader_FeatureFlagDefinedCondition_Inverted")
+        t=pid("ReturnTrueCondition" if "ReturnTrueCondition" in objs else "Trader_FeatureFlagDefinedCondition"); f_=pid("ReturnFalseCondition" if "ReturnFalseCondition" in objs else "Trader_FeatureFlagDefinedCondition_Inverted")
         s_id={0:t,10:pid("IsCycleGreaterOrEqual10"),20:pid("IsCycleGreaterOrEqual20")}[START]
         x_ids=[s_id,s_id,s_id]; h_ids=[f_,f_,f_]; y_ids=[f_,f_,f_]
         sched="%s 사이클부터 S12Riot 만 계속 판매 (석궁/R77 없음)"%START
@@ -94,7 +94,7 @@ if FIRST:
     plan=[(CR(X),x_ids),(H,h_ids),(CR(Y),y_ids),
           ("Trader_MrVale_NewItemSale_R77RapidFirePistol_PrepareForSale",None)]
     if FIRST=="s12only":
-        plan.append(("Trader_MrVale_CrossbowBolt_CycleRange",[pid("Trader_FeatureFlagDefinedCondition_Inverted")]))
+        plan.append(("Trader_MrVale_CrossbowBolt_CycleRange",[f_]))
     # 석궁 볼트: 석궁이 처음 팔리기 시작하는 시점부터 판다 (석궁보다 먼저 볼트만 팔리는 일이 없게). 원래는 사이클 40.
     if FIRST!="s12only" and crossbow_first<40:
         plan.append(("Trader_MrVale_CrossbowBolt_CycleRange",[pid("IsCycleGreaterOrEqual20" if crossbow_first>=20 else "IsCycleGreaterOrEqual10")]))
