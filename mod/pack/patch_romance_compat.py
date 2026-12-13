@@ -28,19 +28,21 @@ SRC, CFG, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
 WANT = ["AgeMatch_RomanceCompatibilityAttribute", "SexualPreferenceMatch_RomanceCompatibilityAttribute",
         "BrokenHeart_RomanceCompatibilityAttribute", "BadBreath_RomanceCompatibilityAttribute",
         "IsDateable_RomanceCompatibilityAttribute", "RelationshipPairTier_RomanceCompatibilityAttribute"]
-TRUE_COND = "Relationships_FeatureFlagDefinedCondition"
-true_pid = None
+# '항상 참' 조건: 이전 빌드는 기능 플래그 조건(Relationships_...), 정식으로 풀린 뒤의 빌드(0.20~)에는 그 이름이 없고 같은 역할의 AlwaysTrueCondition(ReturnTrueCondition)을 쓴다
+TRUE_CANDIDATES = ["Relationships_FeatureFlagDefinedCondition", "ReturnTrueCondition"]
+found = {}
 for o_ in UnityPy.load(CFG).objects:
     if o_.type.name != "MonoBehaviour":
         continue
     try:
-        if o_.read_typetree().get("m_Name") == TRUE_COND:
-            true_pid = o_.path_id
-            break
+        n_ = o_.read_typetree().get("m_Name")
     except Exception:
-        pass
+        continue
+    if n_ in TRUE_CANDIDATES:
+        found[n_] = o_.path_id
+true_pid = next((found[n_] for n_ in TRUE_CANDIDATES if n_ in found), None)
 if true_pid is None:
-    sys.exit("data_config 에서 %s 를 찾지 못했습니다 (게임 업데이트로 구조가 바뀌었을 수 있음)" % TRUE_COND)
+    sys.exit("data_config 에서 %s 중 어느 것도 찾지 못했습니다 (게임 업데이트로 구조가 바뀌었을 수 있음)" % ", ".join(TRUE_CANDIDATES))
 env = UnityPy.load(SRC)
 bundle = env.file
 sfs = {n: f for n, f in bundle.files.items() if hasattr(f, "types")}

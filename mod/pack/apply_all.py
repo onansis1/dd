@@ -71,7 +71,7 @@ def log(text):
 
 STEP_TIMES = []
 
-def run(script, *args):
+def run(script, *args, soft=None):
     """하위 단계를 실행한다. 출력은 버퍼 없이(UTF-8) 받고, 실패하면 종료 코드와 모든 출력을 보여주고 로그에 남긴다."""
     if FROZEN:
         cmd = [sys.executable, "--run-script", os.path.join(HERE, script)] + [str(a) for a in args]
@@ -84,6 +84,9 @@ def run(script, *args):
     out = (r.stdout or b"").decode("utf-8", errors="replace")
     err = (r.stderr or b"").decode("utf-8", errors="replace")
     log("$ " + " ".join(cmd) + "\n[returncode %s]\n%s\n%s" % (r.returncode, out, err))
+    if r.returncode != 0 and soft:
+        print(soft)                      # 이 단계는 실패해도 나머지 적용을 막지 않는다 (게임 업데이트로 위치가 바뀐 선택 기능)
+        return None
     if r.returncode != 0:
         print("\n===== 단계 실패: %s (종료 코드 %s) =====" % (script, r.returncode))
         print(out.strip() or "(표준 출력 없음)")
@@ -95,6 +98,23 @@ def run(script, *args):
             print("이 단계만 직접 실행해 보려면 명령 프롬프트에서:  " + " ".join('"%s"' % c if " " in c else c for c in [sys.executable, os.path.join(HERE, script)] + [str(a) for a in args]))
         sys.exit("단계 실패: %s (설치된 게임 파일은 바뀌지 않았습니다)" % script)
     return out
+
+def _dll_supported(dll):
+    """GameAssembly.dll 의 PE 헤더가 코드 패치가 만들어진 빌드와 같은 모양인지 (읽기만 함). 파일이 없거나 다르면 False."""
+    import struct
+    try:
+        with open(dll, "rb") as f:
+            hdr = f.read(0x1000)
+        pe = struct.unpack_from("<I", hdr, 0x3C)[0]
+        if hdr[pe:pe + 4] != b"PE\0\0":
+            return False
+        fh = pe + 4
+        optsz = struct.unpack_from("<H", hdr, fh + 16)[0]
+        opt = fh + 20
+        return (fh + 2, opt + 56, opt + optsz + 40 * 7) == (294, 368, 832)
+    except (OSError, struct.error):
+        return False
+
 
 def main():
     ap = argparse.ArgumentParser(add_help=False)
@@ -168,8 +188,16 @@ def main():
     # 게임 실행 파일(GameAssembly.dll): AssetBundles 에서 세 단계 위가 게임 폴더. 공유용(지도 전용)도 금색 강조/지도 패널을 위해 쓴다 (켠 항목만, 원래대로 되돌릴 수 있음).
     dll = os.path.normpath(os.path.join(ab, "..", "..", "..", "GameAssembly.dll"))
     use_dll = True
+    # 게임 업데이트로 GameAssembly.dll 이 바뀌어 이 도구의 코드 패치가 맞지 않으면, 코드 패치가 필요한 항목만 끄고 나머지(번들 수정)는 그대로 적용한다
+    dll_ok = _dll_supported(dll)
+    if not dll_ok:
+        want = [lab for lab, on in (("지도 패널", a.panel), ("서서 문 엿보기", a.peek_standing), ("스테이션 휠 금색", a.wheel_gold), ("거점 수색 없이 이동", a.shelter_move),
+                                    ("시나리오 랜덤 시작", a.random_start), ("발걸음 소리 무음 옵션", a.quiet_toggle), ("날짜 안내 문구", a.date_notice or a.date_notice_test)) if on]
+        print("안내: 이 게임 빌드의 GameAssembly.dll 은 이 도구의 코드 패치와 맞지 않아(게임 업데이트) 코드 수정이 필요한 항목은 이번에는 적용하지 않습니다." + (" 건너뛴 항목: " + ", ".join(want) if want else ""))
+        a.panel = a.peek_standing = a.wheel_gold = a.shelter_move = a.random_start = a.quiet_toggle = a.date_notice = False
+        a.date_notice_test = ""
     DLL_PATCHES = (("patch_panelcode.py", a.panel, "지도 탐색 생존자 패널(코드)"), ("patch_peek.py", a.peek_standing, "서서 문 엿보기"), ("patch_cleared.py", False, "소탕 거점 재생성 방지(제거된 기능: 이전에 적용돼 있으면 되돌림)"), ("patch_wheelgold.py", a.wheel_gold, "스테이션 휠 특기 강조"), ("patch_shelter.py", a.shelter_move, "거점 수색 없이 이동"), ("patch_randstart.py", a.random_start, "시나리오 랜덤 시작"), ("patch_quietfoot.py", a.quiet_toggle, "발걸음 소리 무음 옵션(코드)"), ("patch_workbench2.py", False, "작업대 2명 동시(제거된 기능: 이전에 적용돼 있으면 되돌림)"))
-    if use_dll and not a.restore:
+    if use_dll and dll_ok and not a.restore:
         for script_, on_, label_ in DLL_PATCHES:
             if on_:
                 print(run(script_, "check", dll).strip())     # 쓰기 전에 적용할 수 있는지 먼저 확인 (안 되면 아무것도 바꾸지 않고 중단)
@@ -181,7 +209,7 @@ def main():
     files = list(FILES)
     LOCF = ["loc.korean", "loc.english"]
     QOPT = "data_user_settings"      # 옵션 화면 번들: '발걸음 소리 무음' 토글(일반판 전용)을 쓰거나 예전에 썼을 때만 관리한다
-    use_quiet = use_dll and os.path.isfile(os.path.join(ab, QOPT)) and (a.quiet_toggle or QOPT in man)
+    use_quiet = use_dll and dll_ok and os.path.isfile(os.path.join(ab, QOPT)) and (a.quiet_toggle or QOPT in man)
     if a.quiet_toggle and not use_quiet:
         sys.exit("발걸음 소리 무음 옵션(--quiet-toggle)에는 data_user_settings(옵션 번들)가 필요한데 찾지 못했습니다. 게임 파일을 확인하세요 (스팀 '게임 파일 무결성 검사').")
     use_loc = use_dll and all(os.path.isfile(os.path.join(ab, f)) for f in LOCF) and (a.lock_notes or a.panel or a.random_start or use_quiet or any(f in man for f in LOCF))
@@ -189,10 +217,12 @@ def main():
         sys.exit("발걸음 소리 무음 옵션에는 loc.korean/loc.english 가 필요합니다. 게임 파일을 확인하세요.")
     if use_loc:
         files += LOCF
+    elif a.lock_notes:
+        sys.exit("장소 설명 문구(--lock-notes)는 일반판에서만 쓸 수 있고, loc.korean/loc.english 가 필요합니다.")
     if use_quiet:
         files.append(QOPT)
         files += sorted(n for n in os.listdir(ab) if n.startswith("loc.") and n not in LOCF and not n.endswith((".tmp", ".new", ".prev")) and os.path.isfile(os.path.join(ab, n)))
-    elif a.lock_notes:
+    if False:
         sys.exit("장소 설명 문구(--lock-notes)는 일반판에서만 쓸 수 있고, loc.korean/loc.english 가 필요합니다.")
     # 효과음 번들(data_visual, 약 530MB)도 '맨손 처형 효과음' 옵션을 쓰거나 예전에 썼을 때만 관리한다
     VISF = "data_visual"
@@ -204,7 +234,7 @@ def main():
     # 지도 UI 번들(ui_screens, 약 50MB)은 '탐색 생존자 패널' 옵션을 쓰거나 예전에 썼을 때만 관리한다
     PUI = "ui_screens"
     PUI_ORIG_SHA = "2DF7CE7FF7EC20F15C8CABA4F548550DDE5EC73097600B2C7E8727F1A2FF11C5".lower()      # 이 게임 빌드의 원본 ui_screens
-    use_panel = use_dll and os.path.isfile(os.path.join(ab, PUI)) and (a.panel or a.random_start or a.date_notice or a.date_notice_test or PUI in man)
+    use_panel = use_dll and dll_ok and os.path.isfile(os.path.join(ab, PUI)) and (a.panel or a.random_start or a.date_notice or a.date_notice_test or PUI in man)
     if use_panel:
         files.append(PUI)
         _pc, _pb, _pi = os.path.join(ab, PUI), os.path.join(bdir, PUI), os.path.join(ab, PUI + ".itd_orig")
@@ -268,7 +298,7 @@ def main():
             man[f]["out"] = None
         json.dump(man, open(mpath, "w", encoding="utf-8"), indent=1)
         print("모든 수정을 되돌렸습니다 (원본 백업으로 복원).")
-        if use_dll:
+        if use_dll and dll_ok:
             for script_, _on, _label in [DLL_PATCHES[0]] + list(reversed(DLL_PATCHES[1:])):      # 패널 코드(.itd2)를 먼저 걷어야 나머지가 새 구역 페이지를 정리할 수 있다
                 out_ = run(script_, "revert", dll).strip()
                 if out_:
@@ -430,8 +460,10 @@ def main():
             print(run("patch_datenotice.py", stage, *(["prod", "2", "3"] if a.date_notice_test == "prod23" else [("test_" + a.date_notice_test) if a.date_notice_test else "prod"])).strip())      # 날짜 안내 화면에 8월 30일 낮 문구 (ui_screens + data_config)
         if a.unarmed_sound and use_vis:
             out_vis = os.path.join(stage, VISF + ".out")
-            print(run("patch_unarmedsound.py", os.path.join(stage, VISF), out_vis).strip())
-            os.replace(out_vis, os.path.join(stage, VISF))
+            _ro = run("patch_unarmedsound.py", os.path.join(stage, VISF), out_vis, soft="안내: 맨손 처형 효과음은 이 게임 빌드의 효과음 번들 구조가 달라져(게임 업데이트) 이번에는 적용하지 않습니다.")
+            if _ro is not None:
+                print(_ro.strip())
+                os.replace(out_vis, os.path.join(stage, VISF))
         if a.random_start:
             _mo = run("patch_rsmask.py", os.path.join(stage, "data_balancing"), os.path.join(stage, "data_config"))
             for _l in _mo.strip().splitlines():
@@ -451,7 +483,7 @@ def main():
                 sys.exit("%s 를 교체하지 못했습니다. 게임/스팀이 실행 중이면 끄고 다시 시도하세요." % f)
             man[f]["out"] = sha(os.path.join(ab, f))
         json.dump(man, open(mpath, "w", encoding="utf-8"), indent=1)
-        if use_dll:
+        if use_dll and dll_ok:
             # 항상 '원본에서 다시 계산'하는 규칙을 실행 파일에도 적용: 켰으면 적용, 껐는데 이전에 적용돼 있으면 되돌린다
             for script_, on_, label_ in DLL_PATCHES:
                 try:
