@@ -58,8 +58,8 @@ GROUPS = [
     ("게임 파일 직접 수정 (이 게임 빌드 전용)", ["peek", "wheel_gold", "shelter_move", "random_start", "panel", "unarmed_sound", "quiet_toggle", "date_notice"])
 ]
 assert sorted(k for _g, ks in GROUPS for k in ks) == sorted(k for k, _l, _d in OPTS), "GROUPS 와 OPTS 가 다릅니다"
-# 게임 업데이트(빌드 27269893)로 GameAssembly.dll/효과음 번들이 바뀌어 이 빌드에서는 동작하지 않는 항목: 화면에 보이지 않고, 항상 꺼진 상태로 취급한다 (옛 빌드용 코드는 그대로 남아 있다)
-UNAVAILABLE = {"peek", "wheel_gold", "shelter_move", "random_start", "panel", "quiet_toggle", "date_notice", "unarmed_sound"}
+# 게임 업데이트(빌드 27269893)로 GameAssembly.dll 이 바뀌어 이 빌드에서는 동작하지 않는 항목: 화면에 보이지 않고, 항상 꺼진 상태로 취급한다 (옛 빌드용 코드는 그대로 남아 있다)
+UNAVAILABLE = {"peek", "wheel_gold", "shelter_move", "random_start", "panel", "quiet_toggle", "date_notice"}
 BG = "#0c0e0b"          # 어두운 검정-이끼색
 PANEL = "#151911"       # 카드 배경
 EDGE = "#3b1114"        # 카드 테두리 (마른 핏빛)
@@ -435,7 +435,7 @@ class App:
             args = self._full_args()
         else:
             # 공유판: 선택지는 '랜덤 지도'/'랜덤 특성'뿐, 나머지(교역소/거점/유출구역 이동, 스테이션 휠 금색, 지도 패널, 맨손 처형 효과음)는 항상 켠다
-            args = ["--only-map"]
+            args = ["--only-map", "--unarmed-sound"]
             args += ["--move-posts", "--shuffle-shelters", "--move-spillzone"] if self.var_rmap.get() else ["--no-shuffle"]
             if self.var_rtrait.get():
                 args += ["--random-traits", "--random-skills", "--martial-h2h"]      # 랜덤 특성에는 '프로레슬러/무술가를 가진 생존자는 4티어에 맨손격투 전문가 보장'이 함께 들어간다

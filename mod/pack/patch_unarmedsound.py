@@ -103,6 +103,87 @@ def read_block(f, h, offs, k):
     return L.decompress(raw, uncompressed_size=u)
 
 
+NAMES = [("UnarmedMartialArtsStealthExecution01_AudioData", "하오", OLD_HAO), ("UnarmedStealthExecution01_AudioData", "허드슨", OLD_HUD),
+         ("UnarmedBrutalStealthExecution01_AudioData", "이사야", OLD_ISA), ("CriticalKill_Unarmed_Knee_AudioData", "이사야", OLD_ISA),
+         ("CriticalKill_Unarmed_Medium_AudioData", "하오", OLD_HAO), ("CriticalKill_Unarmed_Spin_Kick_AudioData", "하오", OLD_HAO),
+         ("UnarmedDownedExecution02_AudioData", "하오", OLD_HAO), ("UnarmedDownedExecution03_AudioData", "이사야", OLD_ISA)]
+
+
+def discover(src, log=print):
+    """게임 업데이트로 번들 안 위치가 바뀌어도 되도록, 효과음 에셋 8개를 이름으로 찾아 조건 포인터의 (블록, 오프셋)을 계산한다.
+    에셋마다 포인터 후보가 정확히 하나이고 값이 예상(하오/허드슨/이사야 조건 또는 이미 수정됨)일 때만 대상에 넣는다. 하나라도 어긋나면 중단한다."""
+    import bisect
+    import UnityPy
+    import UnityPy.helpers.TypeTreeNode as T
+    _orig = T.TypeTreeNode.parse_blob.__func__
+
+    def _pb(cls, reader, version):
+        reader.Position = reader.Position + 28      # 이 게임 빌드(6000.5.x) 타입트리 머리의 추가 28바이트
+        return _orig(cls, reader, version)
+    T.TypeTreeNode.parse_blob = classmethod(_pb)
+    try:
+        import UnityPy.helpers.TypeTreeHelper as _H
+        _H.read_typetree_boost = None                # 일부 환경에서 C 가속 모듈이 죽는 문제 대응
+    except Exception:
+        pass
+    with open(src, "rb") as f:
+        h = read_header(f)
+    tail = h["tail"]
+    nn, = struct.unpack(">i", tail[:4])
+    p, nodes = 4, []
+    for _ in range(nn):
+        off, size, fl = struct.unpack(">qqI", tail[p:p + 20]); p += 20
+        e = tail.index(b"\0", p)
+        nodes.append((off, size, fl, tail[p:e].decode("utf-8", "replace"))); p = e + 1
+    ser = [n for n in nodes if not n[3].endswith((".resS", ".res"))]
+    if len(ser) != 1:
+        raise SystemExit("번들 노드 구조가 예상과 다릅니다 (%s). 아무것도 바꾸지 않았습니다." % [n[3] for n in nodes])
+    node_off = ser[0][0]
+    starts, acc = [], 0
+    for u, _c, _f in h["blocks"]:
+        starts.append(acc); acc += u
+    env = UnityPy.load(src)
+    sfs = [x for x in env.file.files.values() if hasattr(x, "types")]
+    if len(sfs) != 1:
+        raise SystemExit("번들 안의 에셋 파일이 하나가 아닙니다. 아무것도 바꾸지 않았습니다.")
+    raw = sfs[0].reader.bytes
+    want = {n for n, _w, _o in NAMES}
+    found = {}
+    for o in env.objects:
+        if o.type.name != "MonoBehaviour":
+            continue
+        try:
+            nm = o.read(check_read=False).m_Name
+        except Exception:
+            continue
+        if nm in want:
+            found.setdefault(nm, []).append(o)
+    targets = []
+    for nm, who, old in NAMES:
+        objs = found.get(nm, [])
+        if len(objs) != 1:
+            raise SystemExit("%s 에셋을 찾지 못했거나 둘 이상입니다 (%d개). 게임 업데이트로 바뀌었을 수 있습니다. 아무것도 바꾸지 않았습니다." % (nm, len(objs)))
+        o = objs[0]
+        pairs = o.read_typetree().get("m_eventConditionPairs") or []
+        if len(pairs) != 1:
+            raise SystemExit("%s 의 조건 쌍이 1개가 아닙니다 (%d개). 아무것도 바꾸지 않았습니다." % (nm, len(pairs)))
+        cur = struct.pack("<iq", pairs[0]["m_condition"]["m_FileID"], pairs[0]["m_condition"]["m_PathID"])
+        if cur not in (old, NEW):
+            raise SystemExit("%s 의 조건 포인터가 예상한 값이 아닙니다. 아무것도 바꾸지 않았습니다." % nm)
+        seg = bytes(raw[o.byte_start:o.byte_start + o.byte_size])
+        if seg.count(cur) != 1:
+            raise SystemExit("%s 안에서 조건 포인터 위치를 하나로 정하지 못했습니다 (%d곳). 아무것도 바꾸지 않았습니다." % (nm, seg.count(cur)))
+        pos = node_off + o.byte_start + seg.index(cur)
+        k = bisect.bisect_right(starts, pos) - 1
+        off = pos - starts[k]
+        if off < 16 or off + 28 > h["blocks"][k][0]:
+            raise SystemExit("%s 의 위치가 블록 경계에 걸려 있어 처리하지 못했습니다. 아무것도 바꾸지 않았습니다." % nm)
+        before = bytes(raw[o.byte_start + seg.index(cur) - 16:o.byte_start + seg.index(cur)])
+        after = bytes(raw[o.byte_start + seg.index(cur) + 12:o.byte_start + seg.index(cur) + 28])
+        targets.append(("%s (%s)" % (nm, who), k, off, cur if cur != NEW else old, before, after))
+    return targets
+
+
 def patch(src, out, targets=None, log=print):
     L = _lz4()
     targets = TARGETS if targets is None else targets
@@ -217,4 +298,4 @@ def patch(src, out, targets=None, log=print):
 if __name__ == "__main__":
     if len(sys.argv) < 3:
         sys.exit(__doc__)
-    patch(sys.argv[1], sys.argv[2])
+    patch(sys.argv[1], sys.argv[2], targets=discover(sys.argv[1]))
