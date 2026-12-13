@@ -58,6 +58,8 @@ GROUPS = [
     ("게임 파일 직접 수정 (이 게임 빌드 전용)", ["peek", "wheel_gold", "shelter_move", "random_start", "panel", "unarmed_sound", "quiet_toggle", "date_notice"])
 ]
 assert sorted(k for _g, ks in GROUPS for k in ks) == sorted(k for k, _l, _d in OPTS), "GROUPS 와 OPTS 가 다릅니다"
+# 게임 업데이트(빌드 27269893)로 GameAssembly.dll/효과음 번들이 바뀌어 이 빌드에서는 동작하지 않는 항목: 화면에 보이지 않고, 항상 꺼진 상태로 취급한다 (옛 빌드용 코드는 그대로 남아 있다)
+UNAVAILABLE = {"peek", "wheel_gold", "shelter_move", "random_start", "panel", "quiet_toggle", "date_notice", "unarmed_sound"}
 BG = "#0c0e0b"          # 어두운 검정-이끼색
 PANEL = "#151911"       # 카드 배경
 EDGE = "#3b1114"        # 카드 테두리 (마른 핏빛)
@@ -111,7 +113,7 @@ class App:
         self.var_seed = tk.StringVar(value="")
         self.var_rmap = tk.BooleanVar(value=bool(self.opts.get("share_map", True)))        # 공유판: 선택지는 이 둘뿐
         self.var_rtrait = tk.BooleanVar(value=bool(self.opts.get("share_traits", False)))
-        self.ov = {k: tk.BooleanVar(value=bool(self.opts.get(k, d))) for k, _l, d in OPTS}
+        self.ov = {k: tk.BooleanVar(value=bool(self.opts.get(k, d)) and k not in UNAVAILABLE) for k, _l, d in OPTS}
         if self.ov["quiet"].get() and self.ov["quiet_toggle"].get():
             self.ov["quiet"].set(False)           # 두 옵션은 같이 쓸 수 없다 (항상 없음이 켜져 있으면 토글이 의미가 없음)
         def _excl(me, other, msg):
@@ -329,6 +331,9 @@ class App:
         ttk.Button(head, text="전체 선택", style="Small.TButton", command=lambda: self._set_all(True)).pack(side="right", padx=(0, 6))
         labels = {k: lab for k, lab, _d in OPTS}
         for gname, keys in GROUPS:
+            keys = [k for k in keys if k not in UNAVAILABLE]
+            if not keys:
+                continue
             ttk.Label(inner, text=gname, style="Muted.TLabel").pack(anchor="w", pady=(8, 1))
             grid = ttk.Frame(inner, style="Card.TFrame")
             grid.pack(fill="x")
@@ -344,11 +349,11 @@ class App:
         ttk.Combobox(sub, textvariable=self.var_trader, values=[str(i) for i in range(11)], width=5, state="readonly").grid(row=1, column=1, padx=8, pady=(4, 0))
 
     def _set_all(self, v):
-        for var in self.ov.values():
-            var.set(bool(v))
+        for k, var in self.ov.items():
+            var.set(bool(v) and k not in UNAVAILABLE)
         if v:
             self.ov["quiet"].set(False)           # 같이 쓸 수 없는 쌍: 게임 안에서 끄고 켤 수 있는 쪽만 선택
-            self.ov["quiet_toggle"].set(True)
+            self.ov["quiet_toggle"].set("quiet_toggle" not in UNAVAILABLE)
         self._say("모든 항목을 선택했습니다." if v else "모든 항목을 해제했습니다.")
 
     # ------------------------------------------------------------------ 동작
@@ -430,7 +435,7 @@ class App:
             args = self._full_args()
         else:
             # 공유판: 선택지는 '랜덤 지도'/'랜덤 특성'뿐, 나머지(교역소/거점/유출구역 이동, 스테이션 휠 금색, 지도 패널, 맨손 처형 효과음)는 항상 켠다
-            args = ["--only-map", "--wheel-gold", "--panel", "--unarmed-sound"]
+            args = ["--only-map"]
             args += ["--move-posts", "--shuffle-shelters", "--move-spillzone"] if self.var_rmap.get() else ["--no-shuffle"]
             if self.var_rtrait.get():
                 args += ["--random-traits", "--random-skills", "--martial-h2h"]      # 랜덤 특성에는 '프로레슬러/무술가를 가진 생존자는 4티어에 맨손격투 전문가 보장'이 함께 들어간다
